@@ -1,0 +1,124 @@
+@startuml
+autonumber
+skinparam responseMessageBelowArrow true
+skinparam BoxPadding 10
+skinparam ParticipantPadding 10
+
+box "Dispositivo Movil" #E8F8F5
+actor "Encuestador / Tablet Android" as Tablet
+end box
+
+box "Servidor Web (enahoweb - Apache Tomcat)" #EBF5FB
+participant "RestFileUpload\n(/webresources/files/uploadMultiple_v2)" as RestController
+participant "FileUploadService" as FileUploadSvc
+participant "CargaAutomaticaJob\n(Quartz / Async Thread)" as Job
+participant "DataXmlCampoService /\nAbstractDataXmlService" as DataXmlSvc
+participant "LogXmlTransferidoService" as LogTransferSvc
+participant "TablaSql / JdbcUtil\n(Metadata Dynamic Parser)" as SqlMapper
+end box
+
+box "Servidor de Archivos (File Server)" #FEF9E7
+database "File Server\n(/mnt/windows o UNC)" as FileServer
+end box
+
+box "Base de Datos SQL Server" #FDEDEC
+database "BD SQL Server\n(enahoDB)" as DB
+end box
+
+== 1. Transferencia desde la Tablet (Envio de Datos de Campo) ==
+
+Tablet -> RestController: HTTP POST multipart/form-data\n(zip/xml, usuario, modo, pin, json)
+activate RestController
+
+RestController -> DB: BEGIN TRANSACTION
+RestController -> FileUploadSvc: grabarArchivo(con, archivo, anho, SUBIDO)
+activate FileUploadSvc
+FileUploadSvc -> DB: INSERT INTO ArchivoSubido (nombre, fecha, usuario, modo, estado=0, anho, reentrevista)
+FileUploadSvc --> RestController: idArchivo generado
+deactivate FileUploadSvc
+
+RestController -> FileServer: Guardar archivo .zip en:\n/mnt/windows/ENAHO{ANHO}/backups/{tipo}/{idArchivo}-{nombre}.zip
+activate FileServer
+FileServer --> RestController: Archivo guardado OK
+deactivate FileServer
+
+RestController -> DB: COMMIT TRANSACTION
+RestController --> Tablet: HTTP 200 JSON {"result": "100", "status": true, "msg": "..."}
+
+RestController -> Job: Iniciar CargaAutomaticaJob.ejecutar() (Hilo Asincrono)
+deactivate RestController
+
+== 2. Proceso 1: Transferencia de Archivos Subidos a Log de Transferencia ==
+
+activate Job
+Job -> DataXmlSvc: cargasAutomaticas() -> cargarDataFilesTransferencia()
+activate DataXmlSvc
+
+DataXmlSvc -> DB: SELECT idArchivo, Nombre, Usuario, reentrevista FROM ArchivoSubido WHERE estado=0
+DB --> DataXmlSvc: Lista de ArchivoSubido pendientes
+
+loop Por cada ArchivoSubido
+    DataXmlSvc -> LogTransferSvc: save(con, archivoSubido)
+    activate LogTransferSvc
+    LogTransferSvc -> FileServer: Leer y descomprimir .zip
+    FileServer --> LogTransferSvc: Flujo InputStream (XML)
+    
+    LogTransferSvc -> LogTransferSvc: Parsear XML y validar estructura (<ENAHO{ANHO}>)
+    
+    LogTransferSvc -> DB: INSERT INTO Envios_logxmltransferidos\n(existe=1, procesoCarga=0, tipoxml='C', xml_data, nombrexmldata, ...)\nRETURNING id_envio
+    
+    LogTransferSvc -> DB: INSERT INTO Envios_viviendaxmltransferidos (id_envio, conglome, vivienda)
+    LogTransferSvc -> DB: INSERT INTO Envios_hogarxmltransferidos (id_envio, hogar, resfin, ...)
+    
+    LogTransferSvc -> DB: UPDATE ArchivoSubido SET estado=1 (TRANSFERIDO) WHERE idArchivo=?
+    LogTransferSvc --> DataXmlSvc: LogXmlTransferido creado
+    deactivate LogTransferSvc
+end
+
+deactivate DataXmlSvc
+
+== 3. Proceso 2: Carga de Datos XML a Tablas de la BD ENAHO ==
+
+Job -> DataXmlSvc: cargarDataXML_Automatica()
+activate DataXmlSvc
+
+DataXmlSvc -> DB: SELECT * FROM Envios_logxmltransferidos WHERE tipoxml='C' AND existe=1 AND procesoCarga=0 (Lote max 50)
+DB --> DataXmlSvc: Lista de LogXmlTransferido a procesar
+
+loop Por cada LogXmlTransferido
+    DataXmlSvc -> DataXmlSvc: validacionArchivoXml(conglome, vivienda, RESFIN)
+    
+    DataXmlSvc -> DB: Consultar estado anterior de Vivienda/Hogar (findResultadoFinalByTablaHogarXML)
+    
+    loop Por cada Tabla/Capitulo configurado (Campo_Vivienda, Campo_Hogar, Cap_100, Cap_200, ..., Cap_800, etc.)
+        DataXmlSvc -> SqlMapper: getTablaEnaho(con, esquema, tablaSql)
+        activate SqlMapper
+        SqlMapper -> DB: Consultar metadata de columnas (DatabaseMetaData / ResultSetMetaData)
+        DB --> SqlMapper: Estructura de columnas y Primary Keys
+        SqlMapper --> DataXmlSvc: Objeto TablaSql configurado
+        deactivate SqlMapper
+        
+        DataXmlSvc -> SqlMapper: Evaluar si registro existe (SELECT PKs WHERE...)
+        
+        alt Registro Existe en BD SQL
+            DataXmlSvc -> SqlMapper: scriptUpdate(RegistroXml, WHERE)
+            SqlMapper -> DB: UPDATE CampoEna01_Cap_XXX SET col1=?, col2=? WHERE ...
+        else Registro Nuevo
+            DataXmlSvc -> SqlMapper: scriptInsert(RegistroXml)
+            SqlMapper -> DB: INSERT INTO CampoEna01_Cap_XXX (col1, col2, ...) VALUES (?, ?, ...)
+        end
+    end
+    
+    alt Carga Exitosa
+        DataXmlSvc -> DB: UPDATE Envios_logxmltransferidos SET procesoCarga=1 WHERE id_envio=?
+        DataXmlSvc -> DB: INSERT INTO Envios_logxmlcargados (id_envio, fecha, estado='CARGADO')
+    else Error en Carga
+        DataXmlSvc -> DB: INSERT INTO Envios_logxmlcargados_error (id_envio, error, stackTrace)
+        DataXmlSvc -> FileServer: Exportar XML fallido a /mnt/windows/ENAHO{ANHO}/xml/errores/T{id_envio}-{nombre}.xml
+    end
+end
+
+deactivate DataXmlSvc
+deactivate Job
+
+@enduml

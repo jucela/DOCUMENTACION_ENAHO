@@ -1,0 +1,77 @@
+@startuml
+autonumber
+skinparam responseMessageBelowArrow true
+
+actor "Administrador / Usuario ENAHO" as Admin
+boundary "UI Web (/pagweb/.../T15_cargar_marco.jsp)" as UI
+control "DataXmlMarcoController" as MarcoCtrl
+control "DataXmlMarcoService" as MarcoSvc
+control "ViviendaMarcoService" as ViviendaMarcoSvc
+control "ConglomeradoService" as ConglomeradoSvc
+entity "TablaSql / Enaho (Mapping Marco)" as Mapping
+database "File Server\n(/mnt/windows/ENAHO{ANHO}/)" as FileServer
+database "Base de Datos SQL Server" as DB
+
+== Carga del Marco Muestral Mensual / Anual ==
+
+Admin -> UI: Selecciona archivo XML/ZIP del marco (ej: Marco_Odei_01_Mes_03.xml)\nMarca opcion 'periodo' (opcional)
+UI -> MarcoCtrl: HTTP POST dispatcher?controller=data_marco&action=upload
+activate MarcoCtrl
+
+MarcoCtrl -> MarcoCtrl: verificarPermiso(SUBIR_XML_MARCO)
+
+== Proceso 1: Transferencia de Archivo del Marco al File Server ==
+
+MarcoCtrl -> MarcoSvc: transferirDataXML(request, logger, user, ...)
+activate MarcoSvc
+MarcoSvc -> FileServer: Guardar archivo en directorio /backups/ o /xml/
+FileServer --> MarcoSvc: Confirmacion de guardado
+MarcoSvc -> DB: INSERT INTO Envios_logxmltransferidos (tipoxml='M', existe=1, ...)
+DB --> MarcoSvc: id_envio generado
+MarcoSvc --> MarcoCtrl: LogXmlTransferido
+deactivate MarcoSvc
+
+== Proceso 2: Procesamiento y Desactivacion de Marco Anterior ==
+
+MarcoCtrl -> MarcoSvc: proceso2_cargarDataXml(lista, cargarConControl=false, cargarPeriodo)
+activate MarcoSvc
+
+MarcoSvc -> MarcoSvc: getAnhoConglomeradoCalculado(logxml)
+MarcoSvc -> MarcoSvc: desactivarMarcoDelMes(con, anho, logxml)\n(Extrae ODEI y Mes del nombre del archivo)
+
+MarcoSvc -> ViviendaMarcoSvc: desactivar(con, anho, filtroOdeiMes)
+activate ViviendaMarcoSvc
+ViviendaMarcoSvc -> DB: UPDATE Campo_Vivienda_Marco SET activo=0\nWHERE anho=? AND odei=? AND mes=?
+ViviendaMarcoSvc --> MarcoSvc: Registros desactivados
+deactivate ViviendaMarcoSvc
+
+MarcoSvc -> ConglomeradoSvc: desactivarMes(con, anho, filtroOdeiMes)
+activate ConglomeradoSvc
+ConglomeradoSvc -> DB: UPDATE Campo_Conglomerado SET activo=0\nWHERE anho=? AND odei=? AND mes=?
+ConglomeradoSvc --> MarcoSvc: Conglomerados desactivados
+deactivate ConglomeradoSvc
+
+== Proceso 3: Insercion / Actualizacion de Tablas del Marco ==
+
+loop Para cada tabla del Enum Enaho (CONGLOMERADO, VIVIENDA_MARCO, PERSONA_PANEL, CAP100_PANEL, CONGLOMERADO_EQUIPO)
+    MarcoSvc -> Mapping: Obtener metadata de tabla (Enaho.CONGLOMERADO, etc.)
+    MarcoSvc -> DB: getTablaEnaho(con, esquema, tablaSql) -> Obtener Columnas y Claves
+    
+    loop Por cada registro en el XML del Marco
+        alt Registro Existe (Por Clave Primaria)
+            MarcoSvc -> DB: UPDATE [TablaMarco] SET ... WHERE PKs
+        else Registro Nuevo
+            MarcoSvc -> DB: INSERT INTO [TablaMarco] (ANHO, CONGLOME, ...) VALUES (...)
+        end
+    end
+end
+
+MarcoSvc -> DB: UPDATE Envios_logxmltransferidos SET procesoCarga=1 WHERE id_envio=?
+MarcoSvc --> MarcoCtrl: Carga finalizada con exito
+deactivate MarcoSvc
+
+MarcoCtrl --> UI: Mostrar resumen de registros cargados y viviendas afectadas
+UI --> Admin: Vista de confirmacion en pantalla
+deactivate MarcoCtrl
+
+@enduml

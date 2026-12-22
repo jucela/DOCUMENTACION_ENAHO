@@ -1,0 +1,57 @@
+@startuml
+skinparam activityFontSize 12
+skinparam activityDiamondFontSize 11
+
+title Arbol de Procedimientos de Mantenimiento ENAHOWEB
+
+start
+
+:Identificar el tipo de requerimiento o cambio;
+
+if (Es Cambio en Variables?) then (Si)
+    :1. Identificar Capitulo y Nombre exacto de la Variable (Ej: P602B1);
+    :2. Ejecutar script ALTER TABLE en SQL Server\n(ALTER TABLE CampoEna01_Cap_600 ADD P602B1 varchar(10) NULL);
+    :3. Actualizar la clase Entity en gob.inei.enaho.model.entity.*\n(Agregar atributo private String p602b1 + getters y setters);
+    if (Requiere Transformacion o Limpieza?) then (Si)
+        :4. Agregar regla en DataXmlCampoService.java\n(Dentro de OnSetValorListener o listenerDefault);
+    else (No)
+    endif
+    if (Afecta Consistencias o SPSS?) then (Si)
+        :5. Actualizar reglas en ConsistenciaController o SpssService;
+    else (No)
+    endif
+    :6. Compilar y redesplegar WAR en Tomcat;
+
+else (No)
+    if (Es Cambio de Anho ENAHO?) then (Si)
+        :1. Actualizar constante VERSION en Configuracion.java\n(public static final String VERSION = "YYYY.X");
+        :2. Actualizar clave 'enaho.anho' en tabla [Configuracion] de SQL Server\n(UPDATE Configuracion SET valor='YYYY' WHERE codigo='enaho.anho');
+        :3. Crear estructura de carpetas en File Server (/mnt/windows/ENAHO{YYYY}/...)\n- backups/, xml/, xml/copia/, xml/errores/, log/, evaluacion/imagen/;
+        :4. Asignar permisos 775 y chown tomcat:tomcat sobre las carpetas;
+        :5. Cargar el Marco Muestral del nuevo anho (DataXmlMarcoController);
+        :6. Verificar que la app movil Android envie el tag raiz <ENAHO{YYYY}>;
+        :7. Reiniciar Tomcat y validar inicializacion de AppContext;
+
+    else (No)
+        if (Es un Capitulo o Modulo Nuevo?) then (Si)
+            :1. Crear nueva tabla en SQL Server con llaves primarias compuestas\n(ANHO, CONGLOME, VIVIENDA, HOGAR, [CODPERSO/ITEM]);
+            :2. Crear clase Entity en gob.inei.enaho.model.entity.CapXXXEntity.java;
+            :3. Registrar enum en com.model.dao.mapping.campo.EnahoHogarXX\n(Especificar tabla SQL, clase Entity, llaves primarias y tag XML);
+            :4. Registrar invocacion en DataXmlCampoService.cargarDataXML()\n(cargarDataXML_Tabla(con, logger, logxmlcargado, ...));
+            :5. Si aplica desactivacion masiva, registrar en viviendaService.tablasHogarDesactivar;
+            :6. Probar subida de prueba con archivo XML generado desde la tablet;
+
+        else (Solucion de Incidentes / Errores)
+            :1. Consultar tabla Envios_logxmlcargados_error para ver StackTrace;
+            :2. Revisar carpeta /mnt/windows/ENAHO{ANHO}/xml/errores/T{id_envio}-*.xml;
+            :3. Identificar causa: Columna faltante, XML corrupto o Conglomerado no cargado;
+            :4. Subsanar causa y reprocesar desde menu 'Monitoreo de Envios';
+        endif
+    endif
+endif
+
+:Ejecutar prueba de subida y carga de un XML de prueba;
+:Verificar insercion correcta en BD y logs en /log/cargaAutomatica.log;
+
+stop
+@enduml

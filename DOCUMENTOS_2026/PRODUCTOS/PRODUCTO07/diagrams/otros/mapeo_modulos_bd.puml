@@ -1,0 +1,159 @@
+@startuml
+skinparam classAttributeIconSize 0
+
+package "Cuestionarios ENAHO (Estructura XML)" {
+    class "Vivienda (Header)" as XmlVivienda {
+        + ANHO
+        + CONGLOME
+        + VIVIENDA
+        + UBIGEO
+        + DOMINIO
+        + ESTRATO
+        + RESULT
+    }
+    
+    class "Hogar (Header)" as XmlHogar {
+        + ANHO
+        + CONGLOME
+        + VIVIENDA
+        + HOGAR
+        + RESFIN
+        + NRO_MIE
+    }
+    
+    class "Cuestionario 01 (Cap 100 - 800)" as XmlCuest01 {
+        + Cap100 (Vivienda)
+        + Cap100A (Agua / Saneamiento)
+        + Cap200 (Miembros del Hogar)
+        + Cap600_613 (Gastos Alimentos/Bienes)
+        + Cap700 (Equipamiento Hogar)
+        + Cap800 (Servicios y Programas)
+    }
+    
+    class "Cuestionario 01A (Cap 300 - 500)" as XmlCuest01A {
+        + Cap300 (Educacion)
+        + Cap400 (Salud)
+        + Cap500 (Empleo e Ingresos)
+        + Cap118 (Mascotas / Animales)
+    }
+    
+    class "Cuestionario 01B" as XmlCuest01B {
+        + B_A (Programas Sociales)
+        + B_B (Modulos Especiales)
+        + B_C (Participacion Ciudadana)
+    }
+    
+    class "Cuestionario 02 (Negocios del Hogar)" as XmlCuest02 {
+        + Cap2000_2700 (Empresas No Constituidas)
+    }
+    
+    class "Cuestionario 04 (Subempleo / Horas)" as XmlCuest04 {
+        + Cap1_4 (Ingresos del Trabajo y Horas)
+    }
+}
+
+package "Mapping Enum en Java (com.model.dao.mapping.campo)" {
+    enum "EnahoVivienda" as EnumVivienda {
+        + VIVIENDA : Campo_Vivienda
+        + INCENTIVO : campo.INCENTIVO
+        + LOG_INTERCAMBIO_VIVIENDAS
+    }
+    
+    enum "EnahoHogar" as EnumHogar {
+        + HOGAR : Campo_Hogar
+        + VISITA_ENCUESTADOR : Campo_Visita_Encuestador
+        + VISITA_SUPERVISOR : supervision.Campo_Visita_Supervisor
+        + LOG_HOGAR_CAMBIOS
+        + LOG_TIEMPOS
+    }
+    
+    enum "EnahoHogar01" as EnumHogar01 {
+        + CAP_100 : CampoEna01_Cap_100
+        + CAP_100A : CampoEna01_Cap_100A
+        + CAP_200 : CampoEna01_Cap_200
+        + CAP_600..613 : CampoEna01_Cap_600..613
+        + CAP_700A..D : CampoEna01_Cap_700A..D
+        + CAP_800A..B : CampoEna01_Cap_800A..B
+        + MIGRACION : CAMPO_MIGRACION
+    }
+    
+    enum "EnahoHogar01A" as EnumHogar01A {
+        + CAP_300 : CampoEna01A_Cap_300
+        + CAP_400 : CampoEna01A_Cap_400
+        + CAP_500 : CampoEna01A_Cap_500
+        + CAP_118 : CAMPOENA01_CAP_118
+    }
+    
+    enum "EnahoHogar01B" as EnumHogar01B {
+        + B_A : CampoEna01B_A
+        + B_B : CampoEna01B_B
+        + B_C : CampoEna01B_C
+        + PERSONA : CampoEna01B_Persona
+    }
+    
+    enum "EnahoHogar02" as EnumHogar02 {
+        + CAP_2000..2700 : CampoEna02_Cap_2000..2700
+    }
+    
+    enum "EnahoHogar04" as EnumHogar04 {
+        + CAP_1..4 : CampoEna04_Cap_1..4
+    }
+}
+
+package "Tablas en Base de Datos SQL Server" {
+    class "Campo_Vivienda" as TblVivienda {
+        * ANHO : varchar(4) [PK]
+        * CONGLOME : varchar(6) [PK]
+        * VIVIENDA : varchar(3) [PK]
+        --
+        UBIGEO, DOMINIO, ESTRATO, ...
+    }
+    
+    class "Campo_Hogar" as TblHogar {
+        * ANHO : varchar(4) [PK]
+        * CONGLOME : varchar(6) [PK]
+        * VIVIENDA : varchar(3) [PK]
+        * HOGAR : varchar(2) [PK]
+        --
+        RESFIN, NRO_MIE, P101, ...
+    }
+    
+    class "CampoEna01_Cap_200" as TblCap200 {
+        * ANHO : varchar(4) [PK]
+        * CONGLOME : varchar(6) [PK]
+        * VIVIENDA : varchar(3) [PK]
+        * HOGAR : varchar(2) [PK]
+        * P201 : varchar(2) [PK]
+        --
+        P203, P204, P205, P206, P207, ...
+    }
+    
+    class "CampoEna01A_Cap_500" as TblCap500 {
+        * ANHO : varchar(4) [PK]
+        * CONGLOME : varchar(6) [PK]
+        * VIVIENDA : varchar(3) [PK]
+        * HOGAR : varchar(2) [PK]
+        * CODPERSO : varchar(2) [PK]
+        --
+        P501, P506, P506R3, P506R4, ...
+    }
+}
+
+XmlVivienda --> EnumVivienda
+XmlHogar --> EnumHogar
+XmlCuest01 --> EnumHogar01
+XmlCuest01A --> EnumHogar01A
+XmlCuest01B --> EnumHogar01B
+XmlCuest02 --> EnumHogar02
+XmlCuest04 --> EnumHogar04
+
+EnumVivienda --> TblVivienda : Dynamic INSERT/UPDATE
+EnumHogar --> TblHogar : Dynamic INSERT/UPDATE
+EnumHogar01 --> TblCap200 : Dynamic INSERT/UPDATE
+EnumHogar01A --> TblCap500 : Dynamic INSERT/UPDATE
+
+TblVivienda "1" *-- "many" TblHogar : Contiene
+TblHogar "1" *-- "many" TblCap200 : Tiene Miembros
+TblHogar "1" *-- "many" TblCap500 : Tiene Datos Empleo
+
+@enduml

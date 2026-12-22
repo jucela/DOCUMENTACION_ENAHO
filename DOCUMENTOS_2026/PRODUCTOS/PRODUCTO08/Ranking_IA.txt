@@ -1,0 +1,7 @@
+https://llm-stats.com/
+
+Razonamiento
+https://llm-stats.com/leaderboards/best-ai-for-reasoning
+
+Codificación
+https://llm-stats.com/leaderboards/best-ai-for-coding

@@ -1,0 +1,12 @@
+SELECT CASE 
+         WHEN EXISTS (
+             SELECT 1 
+             FROM CAMPOENA01_CAP_200 
+             WHERE INFORMANTE = '1' AND CONGLOME='018221' AND VIVIENDA='007'
+         )
+         THEN 'SI EXISTE'
+         ELSE 'NO EXISTE'
+       END AS RESULTADO;
+	   
+	   --018221-007-017
+	   --018940-176

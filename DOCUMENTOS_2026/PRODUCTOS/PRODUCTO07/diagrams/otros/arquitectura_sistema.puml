@@ -1,0 +1,150 @@
+@startuml
+skinparam componentStyle uml2
+skinparam packageStyle rectangle
+
+rectangle "Clientes Externos" {
+    [Tablet Android ENAHO\n(Captura Movil)] as TabletApp
+    [Navegador Web / Administrador\n(Frontend JSP + Vue.js)] as WebBrowser
+}
+
+rectangle "Servidor Web Apache Tomcat (enahoweb)" {
+
+    rectangle "Capa de Entrada (Servlets y Filtros)" {
+        [RestAuthenticationFilter] as AuthFilter
+        [VueFilter] as VueFilter
+        [DispatcherHtmlServlet\n(/dispatcher)] as DispatcherServlet
+        [FileUploadHandler\n(/upload)] as UploadServlet
+        [ServletContainer Jersey 1\n(/webresources/*)] as JerseyRest
+        [ServletContainer Jersey 2\n(/vue/*)] as JerseyVue
+    }
+
+    rectangle "Capa de Controladores (com.controller / com.webresources)" {
+        [RestFileUpload\n(REST API Movil)] as RestFileUploadCtrl
+        [DataXmlCampoController\n(Carga Campo / Web)] as DataXmlCampoCtrl
+        [DataXmlMarcoController\n(Carga Marco / Web)] as DataXmlMarcoCtrl
+        [AbstractDataXmlController] as AbstractCtrl
+        [ConsistenciaController] as ConsistenciaCtrl
+        [MonitoreoTransferenciaController] as MonitoreoCtrl
+        [UsuarioController] as UsuarioCtrl
+    }
+
+    rectangle "Capa de Tareas Programadas (com.context.job)" {
+        [CargaAutomaticaJob\n(Quartz Scheduler)] as QuartzJob
+        [ServletContextListenerImpl] as ContextListener
+    }
+
+    rectangle "Capa de Negocio y Servicios (com.model.service)" {
+        [FileUploadService] as FileUploadSvc
+        [DataXmlCampoService] as DataXmlCampoSvc
+        [DataXmlMarcoService] as DataXmlMarcoSvc
+        [AbstractDataXmlService] as AbstractDataXmlSvc
+        [LogXmlTransferidoService] as LogTransferSvc
+        [LogXmlCargadoService] as LogCargadoSvc
+        [ConfiguracionService] as ConfigSvc
+        [HogarService] as HogarSvc
+        [ViviendaService] as ViviendaSvc
+        [ConglomeradoService] as ConglomeradoSvc
+        [ViviendaMarcoService] as ViviendaMarcoSvc
+    }
+
+    rectangle "Capa de Mapeo y Metadata (com.model.dao.mapping)" {
+        [Enaho (Metadata Marco)] as MappingMarco
+        [EnahoHogar (Metadata Hogar)] as MappingHogar
+        [EnahoHogar01 (Capitulos 100-800)] as MappingHogar01
+        [EnahoHogar01A (Capitulos 300-500)] as MappingHogar01A
+        [EnahoHogar01B (Capitulos B_A - B_C)] as MappingHogar01B
+        [EnahoHogar02 (Capitulos 2000-2700)] as MappingHogar02
+        [EnahoHogar04 (Capitulos 1-4)] as MappingHogar04
+        [EnahoVivienda (Vivienda/Incentivo)] as MappingVivienda
+        [Entidades Java gob.inei.enaho.model.entity.*] as Entities
+    }
+
+    rectangle "Capa de Persistencia e Introspeccion (util.www.jdbc / sql)" {
+        [EnahoConexion\n(JNDI jdbc/enahoDB)] as DBConn
+        [JdbcUtil\n(Introspeccion Metadata)] as JdbcUtilComp
+        [TablaSql\n(Generador Dinamico INSERT/UPDATE)] as TablaSqlComp
+        [AppContext\n(Singleton de Contexto)] as AppCtx
+    }
+}
+
+rectangle "File Server ENAHO (/mnt/windows o InfoEnahoXML)" {
+    [backups/ (ZIP Originales)] as FldBackups
+    [xml/ (XML Extraidos)] as FldXml
+    [xml/errores/ (XML con Fallas)] as FldErrores
+    [xml/copia/ (Copias de Respaldo)] as FldCopia
+    [log/ (Logs de Carga)] as FldLog
+}
+
+rectangle "Base de Datos SQL Server (enahoDB)" {
+    rectangle "Tablas de Control y Staging" {
+        [ArchivoSubido] as TblArchivoSubido
+        [Envios_logxmltransferidos] as TblLogTransfer
+        [Envios_viviendaxmltransferidos] as TblViviendaTransfer
+        [Envios_hogarxmltransferidos] as TblHogarTransfer
+        [Envios_logxmlcargados] as TblLogCargado
+        [Envios_logxmlcargados_error] as TblLogError
+        [Configuracion] as TblConfig
+    }
+    
+    rectangle "Tablas del Marco Muestral" {
+        [Campo_Conglomerado] as TblConglomerado
+        [Campo_Vivienda_Marco] as TblViviendaMarco
+        [PERSONA_PANEL] as TblPersonaPanel
+        [CAP100PANEL] as TblCap100Panel
+        [campo.CONGLOMERADO_EQUIPO] as TblEquipo
+    }
+    
+    rectangle "Tablas de Cuestionarios ENAHO" {
+        [Campo_Vivienda] as TblVivienda
+        [Campo_Hogar] as TblHogar
+        [CampoEna01_Cap_100] as TblCap100
+        [CampoEna01_Cap_200] as TblCap200
+        [CampoEna01A_Cap_300] as TblCap300
+        [CampoEna01A_Cap_400] as TblCap400
+        [CampoEna01A_Cap_500] as TblCap500
+        [CampoEna01_Cap_600] as TblCap600
+        [CampoEna01_Cap_700A] as TblCap700A
+        [CampoEna01_Cap_800A] as TblCap800A
+        [CampoEna02_Cap_2000] as TblCap2000
+        [CampoEna04_Cap_1] as TblCap04
+    }
+}
+
+' Relaciones entre componentes
+TabletApp --> JerseyRest : HTTP POST Zip/XML
+WebBrowser --> DispatcherServlet : HTTP GET/POST Web
+WebBrowser --> JerseyVue : REST JSON
+
+JerseyRest --> RestFileUploadCtrl
+DispatcherServlet --> DataXmlCampoCtrl
+DispatcherServlet --> DataXmlMarcoCtrl
+
+RestFileUploadCtrl --> FileUploadSvc
+RestFileUploadCtrl --> QuartzJob : Disparo Asincrono
+DataXmlCampoCtrl --> DataXmlCampoSvc
+DataXmlMarcoCtrl --> DataXmlMarcoSvc
+
+QuartzJob --> DataXmlCampoSvc : Ejecucion Periodica
+DataXmlCampoSvc ..> AbstractDataXmlSvc
+DataXmlMarcoSvc ..> AbstractDataXmlSvc
+
+AbstractDataXmlSvc --> LogTransferSvc
+AbstractDataXmlSvc --> LogCargadoSvc
+AbstractDataXmlSvc --> TablaSqlComp
+AbstractDataXmlSvc --> JdbcUtilComp
+
+FileUploadSvc --> FldBackups : Guardar ZIP
+LogTransferSvc --> FldXml : Extraer XML
+LogCargadoSvc --> FldErrores : Guardar XML Fallidos
+
+TablaSqlComp --> DBConn
+DBConn --> TblArchivoSubido
+DBConn --> TblLogTransfer
+DBConn --> TblVivienda
+DBConn --> TblCap100
+
+MappingHogar01 --> Entities
+AbstractDataXmlSvc --> MappingHogar01
+AbstractDataXmlSvc --> MappingMarco
+
+@enduml
